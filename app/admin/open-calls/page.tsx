@@ -161,6 +161,7 @@ export default function OpenCallsAdmin() {
             ))}
           </div>
 
+          {call.phase === 'voting' && <VoteAlerts key={`va-${call.id}`} callId={call.id} />}
           <CallSettings key={call.id} call={call} onSave={row => patch({ callId: call.id, ...row })} />
         </>
       )}
@@ -271,6 +272,74 @@ function NewCall({ onCreated }: { onCreated: (id: string) => void }) {
         if (!r.ok) { setErr(d.error || 'Not created.'); return }
         setF({ title: '', slug: '', set_slug: '', closes: '', rolling: false }); onCreated(d.id)
       }}>CREATE DRAFT</button>
+    </section>
+  )
+}
+
+// 2026-12-01 — vote alerts (lib/open-call-alerts.ts). Shown only while the
+// selected call is in its voting window. The preview is the point: it shows
+// how many of each group actually have a device a push can reach, so nobody
+// mistakes "sent" for "seen". Sending is a deliberate tap + confirm.
+interface AlertKindPreview { listed: number; listedReach: number; incomplete: number; incompleteReach: number; sample: { title: string; body: string }[]; lastSent: string | null }
+function VoteAlerts({ callId }: { callId: string }) {
+  const [p, setP] = useState<{ voted: number; kinds: Record<string, AlertKindPreview> } | null>(null)
+  const [err, setErr] = useState('')
+  const [busy, setBusy] = useState<string | null>(null)
+  const [done, setDone] = useState('')
+  const load = async () => {
+    setErr('')
+    const r = await fetch(`/api/admin/open-calls/notify?callId=${callId}`, { cache: 'no-store' })
+    const d = await r.json().catch(() => ({}))
+    if (!r.ok) { setErr(d.error || 'Could not load the preview.'); return }
+    setP(d)
+  }
+  useEffect(() => { load() }, [callId]) // eslint-disable-line react-hooks/exhaustive-deps
+  const when = (iso: string) => new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(iso))
+
+  const send = async (kind: 'open' | 'last_call', k: AlertKindPreview) => {
+    const total = k.listed + k.incomplete
+    if (!confirm(`Send to ${total} member${total === 1 ? '' : 's'}? About ${k.listedReach + k.incompleteReach} have a device that can show it.`)) return
+    setBusy(kind); setDone(''); setErr('')
+    const r = await fetch('/api/admin/open-calls/notify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ callId, kind }) })
+    const d = await r.json().catch(() => ({}))
+    setBusy(null)
+    if (!r.ok) { setErr(d.error || 'Not sent.'); return }
+    setDone(`Sent. ${d.reached} of ${d.recipients} members had a device accept it (accepted, not necessarily seen).`)
+    load()
+  }
+
+  const row = (kind: 'open' | 'last_call', label: string, help: string) => {
+    const k = p?.kinds?.[kind]
+    if (!k) return null
+    const total = k.listed + k.incomplete
+    return (
+      <div style={{ borderTop: `1px solid ${C.line}`, paddingTop: 12, marginTop: 12 }}>
+        <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+          <button disabled={!!busy || total === 0 || !!k.lastSent} onClick={() => send(kind, k)}
+            style={{ ...btn, borderColor: C.accent, color: C.accent, padding: '8px 14px', opacity: busy || total === 0 || k.lastSent ? 0.4 : 1 }}>
+            {busy === kind ? 'SENDING…' : label}
+          </button>
+          <span style={small}>{help}</span>
+        </div>
+        <div style={{ ...small, marginTop: 6 }}>
+          {k.listed} listed{kind === 'open' ? ` + ${k.incomplete} who need to finish their profile` : ' who haven’t voted'} ·{' '}
+          <b style={{ color: C.text }}>{k.listedReach + k.incompleteReach} can get a push</b> (app or website notifications on)
+          {k.lastSent && <span style={{ color: C.green }}> · sent {when(k.lastSent)}</span>}
+        </div>
+        {k.sample.map((s, i) => <div key={i} style={{ ...small, color: C.text, opacity: 0.8, marginTop: 4 }}>“{s.title}” · {s.body}</div>)}
+      </div>
+    )
+  }
+
+  return (
+    <section style={{ background: C.card, border: `1px solid ${C.accent}`, padding: 20, marginTop: 24 }}>
+      <h2 style={h2}>NOTIFY MEMBERS</h2>
+      <p style={{ ...small, margin: 0 }}>Push only (app + website notifications). Members who already voted are skipped. {p ? `${p.voted} vote${p.voted === 1 ? '' : 's'} so far.` : ''}</p>
+      {err && <p style={{ color: C.red, fontSize: 13 }}>{err}</p>}
+      {done && <p style={{ ...small, color: C.green }}>{done}</p>}
+      {!p && !err && <p style={small}>Loading…</p>}
+      {row('open', 'VOTING IS OPEN', 'Listed members get “pick your favorite”; incomplete profiles get what to add so they can vote.')}
+      {row('last_call', 'LAST CALL', 'Listed members who haven’t voted yet. Best on the last day.')}
     </section>
   )
 }
