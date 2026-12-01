@@ -121,7 +121,7 @@ function Tile({ c, onOpen }: { c: BoardCall; onOpen: () => void }) {
 
 function Panel({ c, onClose }: { c: BoardCall; onClose: () => void }) {
   return (
-    <div role="dialog" aria-modal="true" aria-label={c.title} style={{ position: 'fixed', inset: 0, zIndex: 60, display: 'flex', justifyContent: 'flex-end' }}>
+    <div role="dialog" aria-modal="true" aria-label={c.title} style={{ position: 'fixed', inset: 0, zIndex: 200, display: 'flex', justifyContent: 'flex-end' }}>
       <div onClick={onClose} style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0.65)' }} />
       <div style={{ position: 'relative', width: 'min(780px, 100%)', height: 'var(--vh-full, 100vh)', overflowY: 'auto', background: '#080808', borderLeft: '1px solid rgba(255,255,255,0.1)', color: '#fff' }}>
         <button onClick={onClose} aria-label="Close"

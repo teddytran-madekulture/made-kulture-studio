@@ -88,11 +88,11 @@ export default function VotePanel({ slug }: { slug: string }) {
       </p>
       {err && <p style={{ ...p, color: '#ff8a80' }}>{err}</p>}
 
-      <div style={{ display: 'grid', gap: 28 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 28 }}>
         {s.entries.map(e => {
           const chosen = s.myVote === e.id
           return (
-            <article key={e.id} style={{ border: `1px solid ${chosen ? GOLD : 'rgba(255,255,255,0.1)'}`, background: chosen ? 'rgba(201,178,126,0.06)' : '#0b0b0d' }}>
+            <article key={e.id} style={{ minWidth: 0, border: `1px solid ${chosen ? GOLD : 'rgba(255,255,255,0.1)'}`, background: chosen ? 'rgba(201,178,126,0.06)' : '#0b0b0d' }}>
               <div style={{ position: 'relative', display: 'flex', gap: 4, overflowX: 'auto', scrollSnapType: 'x mandatory' }}>
                 {e.images.map((m, i) => (
                   <div key={i} style={{ position: 'relative', flexShrink: 0, scrollSnapAlign: 'start', overflow: 'hidden' }}>
