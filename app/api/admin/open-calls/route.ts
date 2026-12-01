@@ -13,6 +13,7 @@ import { isAdminAuthed } from '@/lib/admin-auth'
 import { supabaseAdmin } from '@/lib/supabase'
 import { OPEN_CALL_BUCKET, openCallPhase, matchingImages, cleanHandle, centralDate } from '@/lib/open-calls'
 import { selectAll } from '@/lib/select-all'
+import { listAllAuthUsers } from '@/lib/auth-user'
 
 export const dynamic = 'force-dynamic'
 export const fetchCache = 'force-no-store'
@@ -56,12 +57,30 @@ export async function GET(req: NextRequest) {
     // Votes (migration 151), split by whether the voter's account existed
     // before voting opened. A missing table (migration not run) reads as no votes.
     const tally: Record<string, { total: number; existing: number; fresh: number }> = {}
+    // 2026-12-01 — WHO voted, per series (owner only; members never see this).
+    const voters: Record<string, { id: string; name: string; email: string | null; fresh: boolean; at: string }[]> = {}
     if (subs?.length) {
-      const { data: votes, error: vErr } = await sb.from('open_call_votes').select('submission_id, voter_new').eq('call_id', c.id)
+      const { data: votes, error: vErr } = await sb.from('open_call_votes').select('submission_id, voter_id, voter_new, created_at, updated_at').eq('call_id', c.id)
       if (vErr && (vErr as any).code !== '42P01') return NextResponse.json({ error: vErr.message }, { status: 500 })
       for (const v of votes ?? []) {
         const t = (tally[v.submission_id] ??= { total: 0, existing: 0, fresh: 0 })
         t.total++; if (v.voter_new) t.fresh++; else t.existing++
+      }
+      if (votes?.length) {
+        const ids = Array.from(new Set(votes.map(v => v.voter_id as string)))
+        const { data: profs, error: pErr } = await sb.from('customer_profiles').select('id, full_name').in('id', ids)
+        if (pErr) return NextResponse.json({ error: `Voter lookup failed: ${pErr.message}` }, { status: 500 })
+        const names = new Map((profs ?? []).map(p => [p.id as string, (p.full_name as string) || '']))
+        let emails = new Map<string, string>()
+        try { emails = new Map((await listAllAuthUsers(sb)).map((u: any) => [u.id as string, u.email as string])) }
+        catch (e) { console.error('[open-calls admin] voter emails failed:', e) }
+        for (const v of votes) {
+          (voters[v.submission_id] ??= []).push({
+            id: v.voter_id, name: names.get(v.voter_id) || '(no name)', email: emails.get(v.voter_id) ?? null,
+            fresh: !!v.voter_new, at: (v.updated_at || v.created_at) as string,
+          })
+        }
+        for (const k of Object.keys(voters)) voters[k].sort((a, b) => b.at.localeCompare(a.at))
       }
     }
 
@@ -73,7 +92,7 @@ export async function GET(req: NextRequest) {
         // Possible duplicate: shares at least one image with another entry here.
         duplicates: (subs ?? []).filter(o => o.id !== s.id && matchingImages(s.image_hashes ?? [], o.image_hashes ?? []) >= 1)
           .map(o => ({ title: o.title, photographer: o.photographer, earlier: o.created_at < s.created_at })),
-        votes: tally[s.id] ?? { total: 0, existing: 0, fresh: 0 } })
+        votes: tally[s.id] ?? { total: 0, existing: 0, fresh: 0 }, voters: voters[s.id] ?? [] })
     }
     out.push({ ...c, phase: openCallPhase(c), entries })
   }

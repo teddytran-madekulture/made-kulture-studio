@@ -22,6 +22,7 @@ interface Entry {
   mature: boolean; status: string; admin_note: string | null; created_at: string; images: string[]; hasBooking: boolean
   bookingCheck: { status: 'shoot_day' | 'other_day' | 'none'; who?: string; via?: string; date?: string; bookedBy?: string } | null
   votes: { total: number; existing: number; fresh: number }
+  voters: { id: string; name: string; email: string | null; fresh: boolean; at: string }[]
   duplicates: { title: string; photographer: string; earlier: boolean }[]
   matureIdx: number[]
 }
@@ -140,6 +141,21 @@ export default function OpenCallsAdmin() {
                         <b style={{ color: C.accent }}>{e.votes.total} vote{e.votes.total === 1 ? '' : 's'}</b>
                         {e.votes.total > 0 && ` · ${e.votes.existing} from members who joined before voting opened · ${e.votes.fresh} from accounts made during the vote`}
                       </div>
+                    )}
+                    {e.voters?.length > 0 && (
+                      <details style={{ marginTop: 4 }}>
+                        <summary style={{ ...small, cursor: 'pointer', color: C.accent }}>Who voted ({e.voters.length})</summary>
+                        <div style={{ display: 'grid', gap: 2, marginTop: 6 }}>
+                          {e.voters.map(v => (
+                            <div key={v.id} style={{ ...small, color: C.text }}>
+                              <a href={`/account/directory/${v.id}`} target="_blank" rel="noreferrer" style={{ color: C.text }}>{v.name}</a>
+                              {v.email ? <span style={{ color: C.dim }}> · {v.email}</span> : null}
+                              <span style={{ color: C.dim }}> · {new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(v.at))}</span>
+                              {v.fresh && <span style={{ color: C.red }}> · new account</span>}
+                            </div>
+                          ))}
+                        </div>
+                      </details>
                     )}
                     {e.duplicates?.map((d, i) => (
                       <div key={i} style={{ ...small, color: C.red }}>⚠ Shares images with &ldquo;{d.title}&rdquo; by {d.photographer} ({d.earlier ? 'submitted earlier' : 'submitted later'}). One series = one entry: keep one, decline the other.</div>
