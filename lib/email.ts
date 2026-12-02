@@ -142,6 +142,23 @@ export async function sendBookingConfirmation(data: BookingConfirmationData) {
   const checkIn = checkInToken ? checkInUrl(checkInToken) : null
   const isBuyout = /full studio takeover/i.test(setName) // buyouts are private — skip the shared-studio note
 
+  // 2026-12-01 — WHAT'S INCLUDED + ADDED GEAR. Guests kept using lights they
+  // hadn't booked and saying nobody told them only one comes with a set; the
+  // email didn't mention lights at all, nor list the gear they DID pay for.
+  // Gear is read from booking_add_ons (the same rows as the admin's GEAR TO
+  // PREP), so checkout gear and admin-added gear both show, and a resend shows
+  // the current list. Equipment rows only. Non-fatal: a failed lookup leaves
+  // the row out rather than blocking the confirmation.
+  let addedGear: string[] = []
+  try {
+    const { data: addOns, error: aErr } = await supabase.from('booking_add_ons')
+      .select('quantity, equipment(name)').eq('booking_id', bookingId)
+    if (aErr) console.error('[email] added gear lookup failed:', aErr.message)
+    addedGear = (addOns ?? [])
+      .filter((a: any) => a.equipment?.name && Number(a.quantity) > 0)
+      .map((a: any) => `${esc(String(a.equipment.name))}${Number(a.quantity) > 1 ? ` &times; ${Number(a.quantity)}` : ''}`)
+  } catch (e) { console.error('[email] added gear lookup failed:', e) }
+
   const manageLink = manageToken ? `${APP_URL}/manage/${manageToken}` : null
   // ⚠️ This used to point unconditionally at /account, which a GUEST cannot open
   // — no account, no session, nothing to see. The manage link works for both.
@@ -182,6 +199,21 @@ export async function sendBookingConfirmation(data: BookingConfirmationData) {
           <span style="font-size:15px;color:#fff;font-weight:600;">${startTime} – ${endTime}</span>
         </td>
       </tr>`}
+      ${!isBuyout ? `
+      <tr>
+        <td style="padding:8px 0;border-bottom:1px solid #2a2a2a;">
+          <span style="font-size:11px;color:#888;text-transform:uppercase;letter-spacing:0.1em;">Included</span><br/>
+          <span style="font-size:15px;color:#fff;font-weight:600;">1 Amaran 200x LED light${scheduleLines && scheduleLines.length > 1 ? ' per set' : ''}</span><br/>
+          <span style="font-size:12px;color:#999;line-height:1.6;">Extra lights are $25 each and must be added to your booking before you use them.</span>
+        </td>
+      </tr>` : ''}
+      ${addedGear.length ? `
+      <tr>
+        <td style="padding:8px 0;border-bottom:1px solid #2a2a2a;">
+          <span style="font-size:11px;color:#888;text-transform:uppercase;letter-spacing:0.1em;">Added Gear</span><br/>
+          ${addedGear.map(g => `<span style="font-size:15px;color:#fff;font-weight:600;display:block;margin-top:4px;">${g}</span>`).join('')}
+        </td>
+      </tr>` : ''}
       ${guestCount ? `
       <tr>
         <td style="padding:8px 0;border-bottom:1px solid #2a2a2a;">
@@ -304,6 +336,7 @@ export async function sendBookingConfirmation(data: BookingConfirmationData) {
           <ul style="margin:0;padding:0 0 0 16px;color:#bbb;font-size:13px;line-height:1.8;">
             <li style="margin-bottom:6px;">Return all props to approximately where you found them.</li>
             <li style="margin-bottom:6px;">Leave your set in the same condition you arrived. <strong style="color:#ddd;">Excessive mess or trash may result in a cleaning fee.</strong></li>
+            ${!isBuyout ? `<li style="margin-bottom:6px;">Only use the lights and gear on your booking. <strong style="color:#ddd;">Unbooked lights used on your set are charged at $25 each.</strong></li>` : ''}
             <li>Setup and breakdown must happen within your booked time — overages past 15 min are charged an additional hour.</li>
           </ul>
         </td>
