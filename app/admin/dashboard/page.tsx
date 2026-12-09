@@ -4706,7 +4706,15 @@ export default function AdminDashboard() {
                               PLUS MEMBERSHIP{active ? ' · ACTIVE' : ''}{active && po.plus_comp ? ' (COMP)' : ''}
                             </div>
                             {active
-                              ? <button disabled={plusBusy} onClick={() => plusAction('revoke')} style={{ background: 'transparent', border: '1px solid rgba(255,100,100,0.35)', color: '#ff8080', fontSize: 10, letterSpacing: '0.08em', padding: '5px 10px', cursor: 'pointer' }}>REVOKE</button>
+                              ? <div style={{ display: 'flex', gap: 6 }}>
+                                  <button disabled={plusBusy} onClick={() => {
+                                      const next = new Date(po.plus_expires_at ? Math.max(Date.now(), new Date(po.plus_expires_at).getTime()) : Date.now())
+                                      next.setMonth(next.getMonth() + 12)
+                                      const nextLabel = next.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+                                      if (window.confirm(`Add 12 free months to this membership?\n\nEnds ${expLabel ?? 'now'} → ${nextLabel}. No charge; auto-renew stays as it is.`)) plusAction('grant', { months: 12 })
+                                    }} style={{ background: 'transparent', border: '1px solid rgba(212,168,67,0.5)', color: '#e6c07a', fontSize: 10, fontWeight: 700, letterSpacing: '0.08em', padding: '5px 10px', cursor: 'pointer' }}>+12 MONTHS (GIFT)</button>
+                                  <button disabled={plusBusy} onClick={() => plusAction('revoke')} style={{ background: 'transparent', border: '1px solid rgba(255,100,100,0.35)', color: '#ff8080', fontSize: 10, letterSpacing: '0.08em', padding: '5px 10px', cursor: 'pointer' }}>REVOKE</button>
+                                </div>
                               : <div style={{ display: 'flex', gap: 6 }}>
                                   <button disabled={plusBusy || !!sellPlus?.loading} onClick={openSellPlus} style={{ background: '#d4a843', border: 'none', color: '#080808', fontSize: 10, fontWeight: 700, letterSpacing: '0.08em', padding: '6px 12px', cursor: 'pointer' }}>SELL · CHARGE CARD</button>
                                   <button disabled={plusBusy} onClick={() => plusAction('grant')} style={{ background: 'transparent', border: '1px solid rgba(212,168,67,0.5)', color: '#e6c07a', fontSize: 10, fontWeight: 700, letterSpacing: '0.08em', padding: '5px 10px', cursor: 'pointer' }}>GIFT (COMP)</button>

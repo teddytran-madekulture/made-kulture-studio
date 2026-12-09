@@ -21,6 +21,7 @@ function isoPlusMonths(months: number): string {
 
 // POST /api/admin/customers/[id]/plus — manage a customer's Plus membership.
 // Body: { action: 'grant' | 'revoke' | 'autorenew', months?, autoRenew? }
+// 'grant' on an ACTIVE member extends their end date by `months` (default 12).
 // 'grant' here is a COMP/manual grant (no charge); the self-serve checkout is
 // what charges. Membership state lives on customers.pricing_overrides.
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
@@ -41,13 +42,33 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 
   const po: any = { ...(cust.pricing_overrides || {}) }
 
+  // Remembered for the plus_payments row: an extension's period starts at the
+  // OLD end date, not today.
+  let periodStart: string | null = null
+
   if (action === 'grant') {
     const months = Number(body.months) > 0 ? Number(body.months) : 12
-    po.plus = true
-    po.plus_started_at = new Date().toISOString()
-    po.plus_expires_at = isoPlusMonths(months)
-    po.plus_auto_renew = body.autoRenew === true   // comp grants default to NO auto-charge
-    po.plus_comp = true
+    if (plusActive(po)) {
+      // 2026-12-09: ALREADY A MEMBER (e.g. an open-call winner who has Plus) —
+      // ADD the months onto their current end date. This used to overwrite it
+      // with today + 12, which shortened a paid member's term, switched off
+      // their auto-renew and marked them comp (the renew cron skips comps).
+      // Started date, auto-renew and paid/comp status are left exactly as-is.
+      // No end date = Plus until turned off; adding months would CREATE an end date.
+      if (!po.plus_expires_at) return NextResponse.json({ error: 'This membership has no end date, so there is nothing to extend.' }, { status: 400 })
+      const base = new Date(po.plus_expires_at)
+      if (base.getTime() < Date.now()) base.setTime(Date.now())
+      periodStart = base.toISOString()
+      base.setMonth(base.getMonth() + months)
+      po.plus_expires_at = base.toISOString()
+    } else {
+      po.plus = true
+      po.plus_started_at = new Date().toISOString()
+      po.plus_expires_at = isoPlusMonths(months)
+      po.plus_auto_renew = body.autoRenew === true   // comp grants default to NO auto-charge
+      po.plus_comp = true
+      periodStart = po.plus_started_at
+    }
   } else if (action === 'revoke') {
     po.plus = false
     delete po.plus_started_at; delete po.plus_expires_at; delete po.plus_auto_renew; delete po.plus_comp
@@ -69,7 +90,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   if (action === 'grant') {
     await supabase.from('plus_payments').insert({
       customer_id: cust.id, customer_email: cust.email, amount_cents: 0, kind: 'comp',
-      period_start: po.plus_started_at, period_end: po.plus_expires_at,
+      period_start: periodStart, period_end: po.plus_expires_at,
     })
   }
 
