@@ -8,6 +8,7 @@ import { phone10, sendPhoneCode, checkPhoneCode } from '@/lib/phone-verify'
 import { cleanBirthDate, isUnderAge, UNDERAGE_MESSAGE } from '@/lib/birth-date'
 import { sendOwnerPush } from '@/lib/push'
 import { linkGigsByEmail } from '@/lib/gigs-server'
+import { linkBookingsByEmail } from '@/lib/booking-link'
 
 // Service role client — needed to read the customers table (RLS restricts to service_role only)
 const serviceSupabase = createServiceClient(
@@ -33,6 +34,9 @@ export async function GET() {
   // Non-fatal: the profile must load even if this fails.
   if (user.email && user.email_confirmed_at) {
     try { await linkGigsByEmail(user.id, user.email) } catch (e) { console.error('[profile] gig link failed (non-fatal):', e) }
+    // 2026-12-13: same for guest bookings made before the account existed
+    // (see lib/booking-link.ts). Non-fatal for the same reason.
+    try { await linkBookingsByEmail(serviceSupabase, user.id, user.email) } catch (e) { console.error('[profile] booking link failed (non-fatal):', e) }
   }
 
   // Fetch custom pricing overrides using service role (customers table is service_role only)

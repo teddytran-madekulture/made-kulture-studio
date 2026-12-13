@@ -10,6 +10,7 @@ import { sendCancellationEmail, sendSimpleEmail, formatDateLabel, formatTimeLabe
 import { refundPayment } from '@/lib/square-refund'
 import { notifyDelegatedRefund } from '@/lib/refund-notify'
 import { issueCredit } from '@/lib/credits'
+import { linkBookingToAccountByEmail } from '@/lib/booking-link'
 import { sendSMS, sendOwnerSMS } from '@/lib/sms'
 import { notifyCoverageGap } from '@/lib/coverage'
 import { checkSetWindows, checkBuyoutWindow } from '@/lib/set-availability'
@@ -60,6 +61,13 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     cancelAuthUserId = (existing as any)?.auth_user_id ?? null
     const c: any = (existing as any)?.customers
     if (c) cancelCustomer = { name: c.name, email: c.email, phone: c.phone }
+    // 2026-12-13: a guest booking whose customer has since made an account
+    // (confirmed email) gets linked here, so cancel-to-credit works without
+    // waiting for them to open their account page. See lib/booking-link.ts.
+    if (!cancelAuthUserId && body.credit && c?.email) {
+      try { cancelAuthUserId = await linkBookingToAccountByEmail(supabase, params.id, c.email) }
+      catch (e) { console.error('[admin cancel] account link failed (non-fatal):', e) }
+    }
     cancelOldStart = (existing as any)?.start_time ?? null
     cancelWasLive = (existing as any)?.status !== 'cancelled'
   }
@@ -217,7 +225,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   let creditResult: { ok: boolean; amountCents?: number; error?: string } | null = null
   if (body.status === 'cancelled' && body.credit) {
     if (!cancelAuthUserId) {
-      creditResult = { ok: false, error: 'This booking has no account, so credit can’t be stored. Ask them to create an account, or refund instead.' }
+      creditResult = { ok: false, error: 'No confirmed website account uses this booking’s email, so credit can’t be stored. Ask them to create an account with that email, or refund instead.' }
     } else if (cancelTotalCents < 1) {
       creditResult = { ok: false, error: 'Nothing to credit on this booking.' }
     } else {
