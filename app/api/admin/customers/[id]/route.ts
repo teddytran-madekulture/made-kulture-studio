@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { isAdminAuthed } from '@/lib/admin-auth'
 import { adminChangeEmail } from '@/lib/email-change'
 import { createClient } from '@supabase/supabase-js'
+import { listAllAuthUsers } from '@/lib/auth-user'
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -37,6 +38,33 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   const notes = ((customer.customer_notes as any[]) ?? [])
     .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
 
+  // 2026-12-13: does this customer have a WEBSITE ACCOUNT? The card used to
+  // say "Member since <customer created_at>", which is just their first booking
+  // (Acuity imports included) and read as "has an account" when they didn't.
+  // Matched by primary email first, then alt emails. null = lookup failed
+  // (the card shows "unknown", never a guessed "no").
+  let account: { email: string; createdAt: string; confirmed: boolean; provider: string | null } | null | false = false
+  try {
+    const wanted = [customer.email, ...((customer.alt_emails as string[]) ?? [])]
+      .map(e => String(e ?? '').trim().toLowerCase()).filter(Boolean)
+    if (wanted.length) {
+      const users = await listAllAuthUsers(supabase)
+      for (const w of wanted) {
+        const u = users.find(x => String(x.email ?? '').trim().toLowerCase() === w)
+        if (u) {
+          account = {
+            email: u.email, createdAt: u.created_at, confirmed: !!u.email_confirmed_at,
+            provider: (u.app_metadata as any)?.provider ?? null,
+          }
+          break
+        }
+      }
+    }
+  } catch (e) {
+    console.error('[admin customer] account lookup failed:', e)
+    account = null
+  }
+
   return NextResponse.json({
     customer: {
       id:               customer.id,
@@ -52,6 +80,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
       altEmails:        customer.alt_emails ?? [],
       altPhones:        customer.alt_phones ?? [],
       altNames:         customer.alt_names ?? [],
+      account,
       bookings,
       notes,
     }

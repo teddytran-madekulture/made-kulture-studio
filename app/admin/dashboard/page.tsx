@@ -288,6 +288,8 @@ interface CustomerDetailData {
   altEmails: string[]
   altPhones: string[]
   altNames: string[]
+  // false = no website account, null = lookup failed (see api/admin/customers/[id])
+  account?: { email: string; createdAt: string; confirmed: boolean; provider: string | null } | null | false
   bookings: any[]
   notes: CustomerNote[]
 }
@@ -4545,7 +4547,16 @@ export default function AdminDashboard() {
                   {(custDetail.altPhones ?? []).length > 0 && (
                     <Detail label="ALSO PHONE" value={custDetail.altPhones.join(', ')} />
                   )}
-                  <Detail label="MEMBER SINCE" value={new Date(custDetail.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })} />
+                  <Detail label="WEBSITE ACCOUNT" value={(() => {
+                    const a = custDetail.account
+                    if (a === undefined || a === null) return 'Unknown (could not check)'
+                    if (a === false) return 'No account, books as a guest'
+                    const when = new Date(a.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/Chicago' })
+                    const how = a.provider === 'google' ? 'Google' : a.provider === 'apple' ? 'Apple' : 'email'
+                    const other = a.email.toLowerCase() !== (custDetail.email ?? '').toLowerCase() ? ` under ${a.email}` : ''
+                    return `Yes, joined ${when} (${how})${other}${a.confirmed ? '' : ' · email not confirmed yet'}`
+                  })()} />
+                  <Detail label="CUSTOMER SINCE" value={new Date(custDetail.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/Chicago' })} />
                   <button onClick={() => { setCustEditDraft({ name: custDetail.name, email: custDetail.email, phone: custDetail.phone }); setCustEditMode(true) }}
                     style={{ marginTop: 4, background: 'transparent', border: '1px solid rgba(255,255,255,0.15)', padding: '7px 14px', cursor: 'pointer', fontSize: 11, letterSpacing: '0.1em', color: 'rgba(255,255,255,0.45)', alignSelf: 'flex-start' }}>
                     EDIT INFO
