@@ -5,6 +5,7 @@ import { createClient } from '@supabase/supabase-js'
 import { sendSMSResult } from '@/lib/sms'
 import { randomUUID } from 'crypto'
 import { resolvePayer, payerColumns, firstName } from '@/lib/payer'
+import { PAYMENT_LINK_CHECKOUT_OPTIONS } from '@/lib/square-link-options'
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -46,6 +47,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 
   try {
     const { result } = await square.checkoutApi.createPaymentLink({
+      checkoutOptions: PAYMENT_LINK_CHECKOUT_OPTIONS,
       idempotencyKey: randomUUID(),
       quickPay: {
         name:       description || 'Made Kulture — Booking Adjustment',

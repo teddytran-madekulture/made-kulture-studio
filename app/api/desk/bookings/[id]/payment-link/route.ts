@@ -5,6 +5,7 @@ import { randomUUID } from 'crypto'
 import { supabaseAdmin } from '@/lib/supabase'
 import { requireStaff } from '@/lib/staff-auth'
 import { audit } from '@/lib/audit'
+import { PAYMENT_LINK_CHECKOUT_OPTIONS } from '@/lib/square-link-options'
 
 export const dynamic = 'force-dynamic'
 
@@ -35,6 +36,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   let url: string | undefined
   try {
     const { result } = await square.checkoutApi.createPaymentLink({
+      checkoutOptions: PAYMENT_LINK_CHECKOUT_OPTIONS,
       idempotencyKey: randomUUID(),
       quickPay: {
         name: (body.description || 'Made Kulture — balance').slice(0, 80),

@@ -4,6 +4,7 @@ import { createClient } from '@supabase/supabase-js'
 import { Client, Environment } from 'square'
 import { randomUUID } from 'crypto'
 import { checkCartAvailability } from '@/lib/equipment-availability'
+import { PAYMENT_LINK_CHECKOUT_OPTIONS } from '@/lib/square-link-options'
 
 // Service-role client for DB writes (bypasses RLS); auth is verified separately.
 const admin = createClient(
@@ -70,6 +71,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   let orderId: string | undefined
   try {
     const { result } = await square.checkoutApi.createPaymentLink({
+      checkoutOptions: PAYMENT_LINK_CHECKOUT_OPTIONS,
       idempotencyKey: randomUUID(),
       quickPay: {
         name:       `Made Kulture — Gear for ${(booking as any).sets?.name ?? 'your booking'}`,

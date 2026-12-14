@@ -20,6 +20,7 @@ import { Client, Environment } from 'square'
 import { randomUUID } from 'crypto'
 import { isCardUsable } from '@/lib/card-expiry'
 import { createPinForDevice } from '@/lib/igloohome'
+import { PAYMENT_LINK_CHECKOUT_OPTIONS } from '@/lib/square-link-options'
 
 export const MX_TZ = 'America/Mexico_City'
 export const RULES_VERSION = '2026-10-25'
@@ -594,6 +595,7 @@ export async function chargeMember(db: SupabaseClient, m: any, cents: number, no
 export async function paymentLink(cents: number, name: string): Promise<{ url: string; orderId: string | null; linkId: string | null } | null> {
   try {
     const { result } = await square().checkoutApi.createPaymentLink({
+      checkoutOptions: PAYMENT_LINK_CHECKOUT_OPTIONS,
       idempotencyKey: randomUUID(),
       quickPay: { name: name.slice(0, 255), priceMoney: { amount: BigInt(cents), currency: 'USD' }, locationId: process.env.SQUARE_LOCATION_ID! },
     })

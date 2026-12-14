@@ -20,6 +20,7 @@ import { Client, Environment } from 'square'
 import { randomUUID } from 'crypto'
 import { createOrderForPayment } from '@/lib/square-order'
 import { sendOwnerPush } from '@/lib/push'
+import { PAYMENT_LINK_CHECKOUT_OPTIONS } from '@/lib/square-link-options'
 
 const APP_URL = (process.env.NEXT_PUBLIC_APP_URL || 'https://made-kulture-studio.vercel.app').replace(/\/$/, '')
 export const STUDIO_ADDRESS = '4825 Gulf Freeway, Houston TX 77023'
@@ -896,6 +897,7 @@ export async function chargeMiniExtras(db: SupabaseClient, mini: MiniSession): P
   // 2. No card / declined: a payment link the photographer pays themselves.
   try {
     const { result } = await sq.checkoutApi.createPaymentLink({
+      checkoutOptions: PAYMENT_LINK_CHECKOUT_OPTIONS,
       idempotencyKey: randomUUID(),
       quickPay: { name: label, priceMoney: { amount: BigInt(totalCents), currency: 'USD' }, locationId: process.env.SQUARE_LOCATION_ID! },
     })
