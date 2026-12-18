@@ -274,6 +274,8 @@ interface PricingOverrides {
   plus_renewal_suspended?: boolean  // abuse hold — cron skips renewal until lifted
 }
 
+interface EditSnapshot { id: string; start_time: string; end_time: string; setName: string; notes: string }
+
 interface CustomerDetailData {
   id: string
   name: string
@@ -809,6 +811,9 @@ export default function AdminDashboard() {
     email?: string | null
     phone?: string | null
     name?: string | null
+    // 2026-12-13: set when EDIT BOOKING already saved new times before this
+    // card window opened. Closing it without paying puts the booking back.
+    revertTo?: EditSnapshot
   }>(null)
 
   const [manual, setManual] = useState({
@@ -1921,9 +1926,35 @@ export default function AdminDashboard() {
     setEditAction(null)
   }
 
+  // ⚠️ 2026-12-18: EDIT BOOKING → charge SAVES the new times first and charges
+  // second. When the card was declined the new end time stayed, so the guest
+  // got time nobody paid for — and a later kiosk ADD TIME stacked on top of it
+  // (Chinonso, Set A: paid to 2:30, booking said 3:00). Now a failed or
+  // abandoned charge puts the booking back exactly as it was.
+  const snapshotOf = (b: Booking): EditSnapshot => ({
+    id: b.id, start_time: b.start_time, end_time: b.end_time,
+    setName: setNameOf(b), notes: (b as any).notes ?? '',
+  })
+  const revertEdit = async (snap: EditSnapshot): Promise<boolean> => {
+    try {
+      const res = await fetch(`/api/admin/bookings/${snap.id}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          start_time: snap.start_time, end_time: snap.end_time,
+          setName: snap.setName, notes: snap.notes, force: true,
+        }),
+      })
+      return res.ok
+    } catch { return false } finally { fetchBookings() }
+  }
+  const revertMsg = (ok: boolean) => ok
+    ? ' Nothing was charged, so the booking was put back to its original time.'
+    : ' ⚠️ Nothing was charged, but the booking could NOT be put back — it still shows the new time. Fix it by hand.'
+
   const handleEditCharge = async () => {
     if (!editBooking || editAction || editDiff <= 0 || !editCard || !editCard.squareCustomerId) return
     setEditAction('charge'); setEditError('')
+    const snap = snapshotOf(editBooking)
     // Save booking first
     const saveRes = await fetch(`/api/admin/bookings/${editBooking.id}`, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' },
@@ -1957,8 +1988,11 @@ export default function AdminDashboard() {
         // and fees off the booking the moment you charged for extra time.
       }),
     })
-    const chargeData = await chargeRes.json()
-    if (!chargeRes.ok) { setEditError(chargeData.error || 'Charge failed'); setEditAction(null); return }
+    const chargeData = await chargeRes.json().catch(() => ({}))
+    if (!chargeRes.ok) {
+      const ok = await revertEdit(snap)
+      setEditError((chargeData.error || 'Charge failed.') + revertMsg(ok)); setEditAction(null); return
+    }
     // The charge succeeded but the total may not have moved — the server pushes
     // an alert too, but say it here while the person who did it is still looking.
     if (chargeData.totalWarning) setEditError(chargeData.totalWarning)
@@ -1976,6 +2010,7 @@ export default function AdminDashboard() {
   const openEditManualCharge = async () => {
     if (!editBooking || editAction || editDiff <= 0) return
     setEditAction('charge'); setEditError('')
+    const snap = snapshotOf(editBooking)
     const saveRes = await fetch(`/api/admin/bookings/${editBooking.id}`, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -2002,6 +2037,7 @@ export default function AdminDashboard() {
       email:       editBooking.customers?.email,
       phone:       editBooking.customers?.phone,
       name:        editBooking.customers?.name,
+      revertTo:    snap,
     })
   }
 
@@ -5493,7 +5529,11 @@ export default function AdminDashboard() {
           customerEmail={chargeCardFor.email}
           customerPhone={chargeCardFor.phone}
           customerName={chargeCardFor.name}
-          onClose={() => setChargeCardFor(null)}
+          onClose={async () => {
+            const snap = chargeCardFor.revertTo
+            setChargeCardFor(null)
+            if (snap) { const ok = await revertEdit(snap); setEditError('Card window closed without paying.' + revertMsg(ok)) }
+          }}
           onSuccess={() => {
             setChargeCardFor(null)
             setEditBooking(null)
