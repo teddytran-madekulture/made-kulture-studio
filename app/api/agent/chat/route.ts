@@ -125,6 +125,10 @@ export async function POST(req: NextRequest) {
     const { data } = await supabase.from('agent_conversations').select('*').eq('token', token).single()
     convo = data
   }
+  // 2026-12-21: the chat token lives in the browser, so on a shared computer the
+  // next person to sign in would continue the last person's chat. A different
+  // account always starts its own.
+  if (convo?.auth_user_id && authUserId && convo.auth_user_id !== authUserId) convo = null
   if (!convo) {
     const newToken = randomUUID() + randomUUID().slice(0, 8)
     const { data, error } = await supabase
@@ -198,8 +202,10 @@ export async function POST(req: NextRequest) {
       supabase,
       conversationId: convo.id,
       history: (historyRows ?? []) as JuneTurn[],
-      authUserId: convo.auth_user_id ?? authUserId,
-      visitorName: convo.visitor_name ?? visitorName,
+      // ⚠️ LIVE session only. Never convo.auth_user_id: that is whoever was signed
+      // in when the chat started, and June now reads Plus, credit and bookings.
+      authUserId,
+      visitorName: authUserId ? (visitorName ?? convo.visitor_name) : null,
       page,
       kioskBookingId: resolvedBookingId,
     })

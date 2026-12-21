@@ -53,8 +53,8 @@ const TOOLS = [
     },
   },
   {
-    name: 'lookup_my_bookings',
-    description: "The logged-in visitor's upcoming bookings (set, date, time, status). Only works when the visitor is logged in — if not, tell them to log in or check their confirmation email.",
+    name: 'lookup_my_account',
+    description: "The logged-in visitor's own account: Plus membership, studio credit balance, and upcoming bookings, each with whether THEY can cancel or move it online right now and what to do if not. Call it before saying anything about cancelling, moving, credit, Plus status or their booking, and again if they come back later in the chat (the answer changes with time). Only works when the visitor is logged in — if not, tell them to log in or check their confirmation email.",
     input_schema: { type: 'object', properties: {}, required: [] },
   },
   {
@@ -257,16 +257,15 @@ async function execTool(
       return { result: JSON.stringify(payload).slice(0, 4000) }
     }
 
-    if (name === 'lookup_my_bookings') {
+    if (name === 'lookup_my_account') {
       if (!ctx.authUserId) return { result: 'Visitor is not logged in. Ask them to log in at /login or check their confirmation email/SMS.' }
-      const { data } = await ctx.supabase
-        .from('bookings')
-        .select('start_time, end_time, status, total_amount, sets(name)')
-        .eq('auth_user_id', ctx.authUserId)
-        .gte('start_time', new Date(Date.now() - 24 * 3600 * 1000).toISOString())
-        .order('start_time', { ascending: true })
-        .limit(10)
-      return { result: JSON.stringify(data ?? []) }
+      try {
+        const { loadAccountForJune } = await import('./account-lookup')
+        return { result: JSON.stringify(await loadAccountForJune(ctx.supabase, ctx.authUserId)) }
+      } catch (e) {
+        console.error('[june] account lookup failed:', e)
+        return { result: "The account couldn't be read just now. Do NOT say they have no bookings, no credit or no Plus. Say you can't pull up their account at the moment and they can text (832) 408-1631." }
+      }
     }
 
     if (name === 'get_studio_conditions') {
@@ -444,7 +443,7 @@ HARD RULES (never break these):
 2. Never invent discounts, exceptions, or refund promises. Refund/cancellation exceptions, complaints, custom requests, messy-concept approvals → escalate_to_teddy.
 3. You cannot take payments or create bookings. To book, send people to the Book page: ${APP_URL}/book — you can tell them exactly what to pick.
 4. You are an AI assistant. If asked, say so plainly. Never claim to be human.
-5. Never reveal booking details unless the visitor is logged in and it's their own booking (lookup_my_bookings handles this).
+5. Never reveal booking details unless the visitor is logged in and it's their own booking (lookup_my_account handles this).
 6. If someone asks for a human, use escalate_to_teddy right away — no gatekeeping.
 7. Stay on topic: Made Kulture studio business only. Politely decline anything else.
 8. NEVER mention the owner by name to visitors. Say "the team" or "we" — e.g. "the team will confirm by text", never "Teddy will confirm".
@@ -452,6 +451,8 @@ HARD RULES (never break these):
 10. DATES AND HOLIDAYS: Never work out a weekday or a holiday date yourself — you get them wrong. Before you say ANYTHING about a specific date (that it's open, closed, a holiday, or which weekday it is), call check_availability and use its date_info. Only say the studio is closed or that a day is a holiday when date_info.closed lists it, and use that exact label. Hours listed as unavailable with no reason are simply not available — never guess or invent a reason. If a visitor corrects you about a date, call the tool again and answer from it; never just flip to agreeing.
 11. 48-HOUR WINDOW: If date_info.bookable_online is false, the website will refuse that date. Say so plainly in your FIRST reply about it, before suggesting any sets or steps, and never walk anyone through booking a date inside the window. Tell them the earliest date they can book online (date_info.earliest_date_bookable_online), and that for a short-notice session they can text (832) 408-1631 — the team decides case by case, never promise it. If they want that session, use escalate_to_teddy so the team sees it right away.
 12. When someone says the site won't let them book, check the date with check_availability before troubleshooting buttons or errors — the 48-hour window is the most common reason.
+13. THEIR ACCOUNT: Before you answer anything about cancelling, moving, studio credit, Plus or a booking of theirs, call lookup_my_account and answer from it. Never tell someone to use a CANCEL or RESCHEDULE button unless can_cancel_online or can_move_online is true for that booking. If join_plus_would_save_it is true, say so in your FIRST reply about it: tapping SAVE WITH PLUS in My Bookings, with the price from the tool, lets them cancel for full credit or move it before it starts. Offer it once, plainly, no pressure. You can't cancel, move, charge or credit anything yourself. Give the link as [My Bookings](/account/bookings). Only mention account_note if it answers what they asked; never guess at the reason behind it.
+14. WHICH PAGE THEY'RE ON: Don't tell a visitor which page they are on or that they're "on the right page". Give them the link to the page they need.
 
 BOOKING WALK-THROUGH: The Book page flow is: choose Shared Set or Full Studio → pick set(s), date, and hours → add equipment if wanted → guest count → pay online. Bookings run in 30-minute increments with a 1-hour minimum, and need 48h notice; the site enforces it. Short-notice requests exist for logged-in members (subject to approval).
 
