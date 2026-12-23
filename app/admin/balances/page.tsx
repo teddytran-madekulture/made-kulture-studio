@@ -5,11 +5,14 @@
 // Paid by card → the Square webhook clears it AND pushes "X paid $Y".
 // Paid by cash/Zelle → "Mark paid" (also kills the Square link).
 // Not owed after all → "Cancel charge" (existing cancel-link endpoint).
+// Taking too long → "Charge card" (2026-12-23): charges a saved card for the
+//   whole link and turns the link off. Never automatic.
 //
 // ⚠️ Links sent from Edit Booking before 2026-10-21 were never recorded and
 // can't show here.
 
 import { useEffect, useState } from 'react'
+import ChargeBalancePanel from '@/components/ChargeBalancePanel'
 
 interface Row {
   id: string; bookingId: string; label: string; amount: number; hasLink: boolean
@@ -43,6 +46,7 @@ export default function BalancesPage() {
   const [err, setErr] = useState('')
   const [msg, setMsg] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
+  const [charging, setCharging] = useState<string | null>(null)   // row with the charge panel open
 
   const load = async () => {
     const r = await fetch('/api/admin/balances', { cache: 'no-store' })
@@ -102,9 +106,18 @@ export default function BalancesPage() {
       </div>
       <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
         <button disabled={!!busy || !r.hasLink} onClick={() => act(r, 'resend')} style={btn('transparent', C.text)}>Resend link</button>
+        <button disabled={!!busy} onClick={() => { setErr(''); setMsg(''); setCharging(charging === r.id ? null : r.id) }} style={btn('transparent', C.gold)}>Charge card</button>
         <button disabled={!!busy} onClick={() => act(r, 'mark_paid')} style={btn(C.gold, '#0b0b0d')}>Mark paid (cash/Zelle)</button>
         <button disabled={!!busy} onClick={() => act(r, 'cancel')} style={btn('transparent', C.red)}>Cancel charge</button>
       </div>
+      {charging === r.id && (
+        <ChargeBalancePanel
+          addOnId={r.id}
+          onBusy={b => setBusy(b ? r.id : null)}
+          onClose={() => setCharging(null)}
+          onDone={text => { setCharging(null); setMsg(text); load() }}
+        />
+      )}
     </div>
   )
 
